@@ -31,6 +31,8 @@ my $interval = 10;
 # --------------------------------------------------------------
 
 my $turnOffLimit = -35;
+# negate $turnOffLimit to get positive value
+my $turnOffLimit_neg = abs($turnOffLimit);
 
 #  Same for turning on:
 my $turnOnLimit = 35;
@@ -42,19 +44,22 @@ my $hysteresis = 10;
 # Marstek WR allow also min of 40W (even in reality it is a Hoymiles HM600, for which we cannot go lower than 80W)
 # --------------------------------------------------------------
 
-my $pMax = 600;
+my $pMax = 800;
 my $pMin = 40;
-# my $pMin = 80;
 
 # Set Discharge depth based on date
 # Date format 'MM-DD'
 # $dodWinter 60 == 40 % SOC
 # $dodSummer 90 == 10 % SOC
 my $startWinter = '10-31';
-my $startSummer = '03-01';
+my $startSummer = '02-01';
 my $dodWinter = 60;
 my $dodSummer = 90;
+# power over Zero
+# (I always want to consumpt)
+my $Pdelta = 10;
 
+###
 my $mac = '************'; # TODO
 
 my $mqttServer = 'localhost';
@@ -63,8 +68,8 @@ my $mqttPw = '***********'; # TODO
 my $mqttTopicSub = "hame_energy/HMJ-2/device/${mac}/ctrl";
 my $mqttTopicPub = "hame_energy/HMJ-2/App/${mac}/ctrl";
 my $mqttCmd = 'cd=01';
-my $mqttCmdOff = "cd=20,md=0,a1=0,b1=0:00,e1=23:59,v1=80,a2=0,b2=00:00,e2=23:59,v2=80,a3=0,b3=00:00,e3=23:59,v3=80";
-my $mqttCmdOn = "cd=20,md=0,a1=1,b1=0:00,e1=23:59,v1=${pMin},a2=0,b2=00:00,e2=23:59,v2=80,a3=0,b3=00:00,e3=23:59,v3=80";
+my $mqttCmdOff = "cd=20,md=0,a1=0,b1=0:00,e1=23:59,v1=${pMin},a2=0,b2=00:00,e2=23:59,v2=${pMin},a3=0,b3=00:00,e3=23:59,v3=${pMin}";
+my $mqttCmdOn = "cd=20,md=0,a1=1,b1=0:00,e1=23:59,v1=${pMin},a2=0,b2=00:00,e2=23:59,v2=${pMin},a3=0,b3=00:00,e3=23:59,v3=${pMin}";
 
 # --------------------------------------------------------------
 # These are the interesting MQTT status response fields:
@@ -76,7 +81,7 @@ my $mqttCmdOn = "cd=20,md=0,a1=1,b1=0:00,e1=23:59,v1=${pMin},a2=0,b2=00:00,e2=23
 # manual t1 off: d1=0,e1=0:0,f1=23:59,h1=80
 # manual t1 on: d1=1,e1=0:0,f1=23:59,h1=80
 # --------------------------------------------------------------
-my @statusFields = ( 'w1', 'w2', 'pe', 'g1', 'g2', 'cd', 'd1', 'h1', 'do' );
+my @statusFields = ( 'w1', 'w2', 'pe', 'g1', 'g2', 'cd', 'd1', 'h1', 'do', 'o1', 'o2' );
 
 # --------------------------------------------------------------
 # The VZ server:
@@ -161,7 +166,7 @@ sub getConsumption()
 
     my $idx = scalar(@{$vzCont->{data}->{tuples}}) - 1;
     # print $logFh localtime . " VZ data idx: $idx\n" if $debug;
-    my $vzVal = $vzCont->{data}->{tuples}[$idx][1];
+    my $vzVal = (($vzCont->{data}->{tuples}[$idx][1]) - $Pdelta);
     print $logFh localtime . " Extracted VZ value: $vzVal\n" if $debug;
     return $vzVal;
   }
@@ -201,6 +206,17 @@ sub handleValues($$)
     }
   }
 
+  # find missing/empty keys
+  my @empty = grep { !exists $valHash->{$_} || !defined $valHash->{$_} || $valHash->{$_} eq '' } @statusFields;
+
+  if (@empty) {
+     if ($debug) {
+        my $dump = join ', ', map { "$_=" . (defined $valHash->{$_} ? $valHash->{$_} : 'undef') } @statusFields;
+        print $logFh localtime . " missing/empty (" . join(',', @empty) . ") -> $dump\n";
+     }
+     return;
+  }
+
   # cd=1 -> auto,  cd=0 -> manual
   # manual t1 off: d1=0,e1=0:0,f1=23:59,h1=80
   # manual t1 on:  d1=1,e1=0:0,f1=23:59,h1=80
@@ -209,9 +225,12 @@ sub handleValues($$)
   my $time1Power      = $valHash->{h1};
   my $pctFull         = $valHash->{pe};
   my $dischargeLimit  = $valHash->{do};
+  my $o1	      = $valHash->{o1};
+  my $o2	      = $valHash->{o2};
+  my $pv	      = ($valHash->{w1} + $valHash->{w2});
 
   print $logFh localtime . " Discharge mode: " . ($dischargeIsAuto ? "auto" : "time") .
-        " t1Enabled: " . ($time1Enabled ? "true" : "false") . " t1Power: " . $time1Power . "\n" if $debug;
+        ", t1Enabled: " . ($time1Enabled ? "true" : "false") . ", t1Power: " . $time1Power . "\n" if $debug;
   my $consumption = getConsumption();
   if(! $consumption || $consumption == 0)
   {
@@ -227,6 +246,23 @@ sub handleValues($$)
     sendCommand("cd=05, md=${cDischargeLimit}");
   }
 
+  # passthrough ?
+  if ($pctFull >= 100 && ($o1 >=0 || $o2 >= 0)) {
+
+     if ($consumption >= ${pMax}) {
+        print $logFh localtime . " passthrough -> ${pMax}.\n" if $debug;
+	my $mqttCmd = "cd=20,md=0,a1=1,b1=0:00,e1=23:59,v1=${pMax},a2=0,b2=00:00,e2=23:59,v2=80,a3=0,b3=00:00,e3=23:59,v3=80";
+	sendCommand($mqttCmd);
+	return;
+     }
+     if (($consumption + $Pdelta) <= $pv) {
+        print $logFh localtime . " Passthrough (SOC 100) do nothing. (Cons: $consumption, PV: $pv)\n" if $debug;
+	return;
+     }
+     print $logFh localtime . " Passthrough end (SOC 100 and PV $pv)\n" if $debug;
+     return;
+  }
+
   if($dischargeIsAuto)
   {
     # Enforce manual mode
@@ -235,12 +271,14 @@ sub handleValues($$)
     return;
   }
 
-  if($time1Enabled && ($consumption < $turnOffLimit) && ($time1Power == $pMin))
+  if($time1Enabled && ($consumption < $turnOffLimit) && ($time1Power == $pMin) && ($pv < $turnOffLimit_neg) && ($pctFull <= (100 - ${cDischargeLimit} + 10)))
   {
     # Time-based output is ON
     # && we are feeding in more than the turn-off-limit (maybe -40)
     # && we cannot reduce pOut further
-    print $logFh localtime . " Turning off output (Cons: $consumption, Limit: $turnOffLimit, pOut: $time1Power).\n" if $debug;
+    # && pv is < $turnOffLimit_neg
+    # && pctFull is less than 10 % over current DischargeLimit
+    print $logFh localtime . " Turning off output (Cons: $consumption, Limit: $turnOffLimit ($turnOffLimit_neg), pOut: $time1Power, pv: $pv).\n" if $debug;
     sendCommand($mqttCmdOff);
     return;
   }
