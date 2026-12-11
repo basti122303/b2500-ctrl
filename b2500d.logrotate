@@ -1,0 +1,12 @@
+/var/log/b2500d-ctrl.log /var/log/b2500d-meter.log {
+        rotate 30
+        size=100k
+        copytruncate
+        missingok
+        compress
+        delaycompress
+        notifempty
+	create 0664 vzlogger root
+}
+
+
