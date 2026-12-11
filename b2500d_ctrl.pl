@@ -288,7 +288,12 @@ sub sendCommand($)
 # Function handling MQTT data
 # -------------------------------
 
-sub handleValues($$)
+# MQTT callback: only remember the newest complete status message.
+# The storage sends several status messages per interval; they are
+# processed once per interval in the main loop (see handleValues).
+my $latestStatus;
+
+sub onMessage($$)
 {
   my ($topic, $message) = @_;
   return if ! $message;
@@ -315,6 +320,13 @@ sub handleValues($$)
      }
      return;
   }
+
+  $latestStatus = $valHash;
+}
+
+sub handleValues($)
+{
+  my ($valHash) = @_;
 
   # cd=1 -> auto,  cd=0 -> manual
   # manual t1 off: d1=0,e1=0:0,f1=23:59,h1=80
@@ -465,10 +477,11 @@ if($rc ne $mqttUser)
   exit(1);
 }
 print $logFh localtime . " Subscribing for $mqttTopicSub ...\n" if $debug;
-$mqtt->subscribe($mqttTopicSub => \&handleValues);
+$mqtt->subscribe($mqttTopicSub => \&onMessage);
 
 # -------------------------------
-# Main loop - do nothing. The subscription callback gets called when MQTT data arrives
+# Main loop - receive MQTT messages for $interval seconds, then run
+# one control cycle with the newest complete status (if any)
 # -------------------------------
 
 while(1)
@@ -477,8 +490,15 @@ while(1)
   # print $logFh localtime . " Sending command $mqttCmd to $mqttTopicPub ...\n" if $debug;
   # $mqtt->publish($mqttTopicPub => $mqttCmd);
 
-  $mqtt->tick(10);
-  sleep($interval);
+  my $end = time() + $interval;
+  while ((my $left = $end - time()) > 0) {
+    $mqtt->tick($left);
+  }
+
+  if (my $status = $latestStatus) {
+    undef $latestStatus;
+    handleValues($status);
+  }
 }
 print $logFh localtime . " Exit.\n" if $debug;
 $mqtt->disconnect();
