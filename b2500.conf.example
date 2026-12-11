@@ -1,4 +1,4 @@
-# /etc/b2500d/b2500.conf - config for b2500d_ctrl
+# /etc/b2500d/b2500.conf - config for b2500d_ctrl and b2500d_mqtt
 # Format: key = value
 #  - '#' starts a comment (whole line, or after whitespace behind a value)
 #  - quotes and a trailing ';' are optional; quote values containing ' #'
@@ -58,3 +58,10 @@ vzBaseUrl = http://***********/data/${vzUuid}.json?tuples=5
 #mqttServer = localhost
 # time window to fetch (min)
 #vzDeltaT = 1
+
+# --- b2500d_mqtt (uses mac and mqtt* from above) ---
+# log debug messages (0/1)
+#meterDebug = 1
+# wait for the status response (s)
+#meterTimeout = 10
+#meterLogFile = /var/log/b2500d-meter.log

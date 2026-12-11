@@ -52,6 +52,10 @@ my %cfg = (
   vzUuid             => '',       # required, use in vzBaseUrl as $vzUuid or ${vzUuid}
   vzBaseUrl          => '',       # required, http://<host>/data/<uuid>.json?tuples=5
   vzDeltaT           => 1,        # min
+  # used by b2500d_mqtt only, accepted here to keep the unknown key check
+  meterDebug         => 1,
+  meterTimeout       => 10,       # s
+  meterLogFile       => '/var/log/b2500d-meter.log',
 );
 
 sub readConfig($$)
@@ -93,7 +97,7 @@ die "$confFile: vzBaseUrl does not contain vzUuid: $cfg{vzBaseUrl}\n"
 for my $k (qw(startWinter startSummer)) {
   die "$confFile: '$k' must be MM-DD\n" unless $cfg{$k} =~ /^\d\d-\d\d$/;
 }
-for my $k (grep { !/^(?:startWinter|startSummer|stateFile|logFile|mac|mqtt\w+|vzBaseUrl|vzUuid)$/ } keys %cfg) {
+for my $k (grep { !/^(?:startWinter|startSummer|stateFile|logFile|meterLogFile|mac|mqtt\w+|vzBaseUrl|vzUuid)$/ } keys %cfg) {
   die "$confFile: '$k' must be numeric\n" unless $cfg{$k} =~ /^-?\d+(?:\.\d+)?$/;
 }
 

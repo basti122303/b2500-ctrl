@@ -11,7 +11,7 @@ At the same time the b2500d_ctrl.pl script just subsribes to the same status res
 Update: If the script stops working after communication problems (I had HTTP 599 timeout errors when calling VZ, then obviously also the MQTT connection is impacted), apply this patch: https://github.com/Juerd/Net-MQTT-Simple/issues/29
 
 ## Configuration
-b2500d_ctrl.pl reads its settings from a config file, by default `/etc/b2500d/b2500.conf`.
+b2500d_ctrl.pl and b2500d_mqtt.pl read their settings from the same config file, by default `/etc/b2500d/b2500.conf`.
 Another file can be given as the first argument: `b2500d_ctrl.pl /path/to/b2500.conf`.
 
 Install:
@@ -43,6 +43,9 @@ All other keys are optional and keep their built-in default if not set:
 `stateFile`, `logFile`, `mqttServer`, `vzDeltaT`.
 See `b2500.conf.example` for their meaning and defaults.
 
+b2500d_mqtt.pl uses `mac`, `mqttServer`, `mqttUser`, `mqttPw` and its own optional keys
+`meterDebug`, `meterTimeout`, `meterLogFile`; it ignores all other keys.
+
 The script stops with an error on unknown keys, missing required keys, non-numeric values
 for numeric keys, dates not in `MM-DD` format and a `vzBaseUrl` not containing `vzUuid`.
-Restart the service after changing the config.
+Restart the b2500d_ctrl service after changing the config (b2500d_mqtt.pl reads it on every run).

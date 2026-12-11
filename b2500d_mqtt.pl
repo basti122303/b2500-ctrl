@@ -8,13 +8,72 @@ use HTTP::Tiny;
 
 #exit(0);
 
-my $debug = 1;
-my $timeout = 10;
+# --------------------------------------------------------------
+# Configuration, shared with b2500d_ctrl (key = value, # comments).
+# Config file: $ARGV[0] or /etc/b2500d/b2500.conf
+# Keys used here: mac, mqttServer, mqttUser, mqttPw,
+#                 meterDebug, meterTimeout, meterLogFile.
+# Other keys (for b2500d_ctrl) are ignored.
+# --------------------------------------------------------------
 
-my $mac = '************';  # TODO
-my $mqttServer = 'localhost';
-my $mqttUser = '********'; # TODO
-my $mqttPw = '***********'; # TODO
+my $confFile = $ARGV[0] // '/etc/b2500d/b2500.conf';
+
+my %cfg = (
+  meterDebug   => 1,
+  meterTimeout => 10,       # s
+  meterLogFile => '/var/log/b2500d-meter.log',
+  mac          => '',       # required
+  mqttServer   => 'localhost',
+  mqttUser     => '',       # required
+  mqttPw       => '',       # required
+);
+
+sub readConfig($$)
+{
+  my ($file, $cfg) = @_;
+  open(my $fh, '<', $file) or die "Can't open config $file: $!\n";
+  my %all;
+  while (my $line = <$fh>) {
+    next if $line =~ /^\s*(?:#|$)/;
+    my ($k, $v) = $line =~ /^\s*(\w+)\s*=\s*(.*?)\s*$/
+      or die "$file:$.: syntax error\n";
+    # quoted: take the quoted part; unquoted: strip ' # comment'.
+    # A trailing ';' is ignored in both cases.
+    if ($v =~ /^(['"])(.*?)\1\s*;?\s*(?:#.*)?$/) { $v = $2 }
+    else { $v =~ s/\s+#.*$//; $v =~ s/\s*;$// }
+    $all{$k} = $v;
+  }
+  close($fh);
+  # expand $key / ${key} references (not in mqttPw), keep only our keys
+  for my $k (grep { exists $all{$_} } keys %$cfg) {
+    my $v = $all{$k};
+    if ($k ne 'mqttPw') {
+      $v =~ s{\$(?:\{(\w+)\}|(\w+))}{
+        my $r = $1 // $2;
+        exists $all{$r} or die "$file: '$k' references unknown key '$r'\n";
+        $all{$r};
+      }ge;
+    }
+    $cfg->{$k} = $v;
+  }
+}
+
+readConfig($confFile, \%cfg);
+
+for my $k (qw(mac mqttUser mqttPw)) {
+  die "$confFile: '$k' not set\n" if $cfg{$k} eq '';
+}
+for my $k (qw(meterDebug meterTimeout)) {
+  die "$confFile: '$k' must be numeric\n" unless $cfg{$k} =~ /^-?\d+(?:\.\d+)?$/;
+}
+
+my $debug = $cfg{meterDebug};
+my $timeout = $cfg{meterTimeout};
+
+my $mac = $cfg{mac};
+my $mqttServer = $cfg{mqttServer};
+my $mqttUser = $cfg{mqttUser};
+my $mqttPw = $cfg{mqttPw};
 my $mqttTopicSub = "hame_energy/HMJ-2/device/${mac}/ctrl";
 my $mqttTopicPub = "hame_energy/HMJ-2/App/${mac}/ctrl";
 my $mqttCmd = 'cd=01';
@@ -32,7 +91,7 @@ my $testData = "p1=0,p2=0,w1=0,w2=0,pe=33,vv=110,sv=9,cs=0,cd=0,am=0,o1=0,o2=0,d
 
 my %wanted = map { $_ => 1 } @fieldsWanted;
 
-my $logFile = "/var/log/b2500d-meter.log";
+my $logFile = $cfg{meterLogFile};
 open( my $logFh, ">>", $logFile ) || die "Can't open $logFile $!";
 flock($logFh, LOCK_EX|LOCK_NB) or exit(0);
 
