@@ -53,13 +53,17 @@ my $pMin = 40;
 # $dodSummer 90 == 10 % SOC
 my $startWinter = '10-31';
 my $startSummer = '02-01';
-my $dodWinter = 60;
+my $dodWinter = 70;
 my $dodSummer = 90;
 # power over Zero
 # (I always want to consumpt)
-my $Pdelta = 10;
+my $Pdelta = 15;
 
-###
+# Winter: charge to $winterChargeTarget first, then allow discharge
+# until discharge limit. Latch persisted in $stateFile (exists = charged).
+my $winterChargeTarget = 100; # % SOC
+my $stateFile = '/var/lib/b2500d/charged';
+
 my $mac = '************'; # TODO
 
 my $mqttServer = 'localhost';
@@ -81,7 +85,7 @@ my $mqttCmdOn = "cd=20,md=0,a1=1,b1=0:00,e1=23:59,v1=${pMin},a2=0,b2=00:00,e2=23
 # manual t1 off: d1=0,e1=0:0,f1=23:59,h1=80
 # manual t1 on: d1=1,e1=0:0,f1=23:59,h1=80
 # --------------------------------------------------------------
-my @statusFields = ( 'w1', 'w2', 'pe', 'g1', 'g2', 'cd', 'd1', 'h1', 'do', 'o1', 'o2' );
+my @statusFields = ( 'w1', 'w2', 'pe', 'g1', 'g2', 'cd', 'd1', 'h1', 'do', 'cs' );
 
 # --------------------------------------------------------------
 # The VZ server:
@@ -137,6 +141,36 @@ sub calc_dischargeLimit()
   return ($today >= $w || $today < $s) ? $dodWinter : $dodSummer;
 }
 
+sub chargingMode()
+{
+  my $today = localtime;
+  my $year = $today->year;
+  my $w = Time::Piece->strptime("$year-$startWinter", "%Y-%m-%d");
+  my $s = Time::Piece->strptime("$year-$startSummer", "%Y-%m-%d");
+
+  return ($today >= $w || $today < $s) ? 1 : 0;
+}
+
+#####
+
+sub isCharged()
+{
+  return -e $stateFile;
+}
+
+sub setCharged($)
+{
+  my ($on) = @_;
+  if ($on) {
+    if (open(my $fh, '>', $stateFile)) { close($fh); }
+    else { print $logFh localtime . " Cannot create $stateFile: $!\n"; }
+  }
+  else {
+    unlink($stateFile) or print $logFh localtime . " Cannot remove $stateFile: $!\n";
+  }
+  print $logFh localtime . " Winter latch -> " . ($on ? "charged" : "empty") . "\n" if $debug;
+}
+
 # -------------------------------
 # Function getting consumption from VZ
 # -------------------------------
@@ -166,6 +200,7 @@ sub getConsumption()
 
     my $idx = scalar(@{$vzCont->{data}->{tuples}}) - 1;
     # print $logFh localtime . " VZ data idx: $idx\n" if $debug;
+    #my $vzVal = $vzCont->{data}->{tuples}[$idx][1];
     my $vzVal = (($vzCont->{data}->{tuples}[$idx][1]) - $Pdelta);
     print $logFh localtime . " Extracted VZ value: $vzVal\n" if $debug;
     return $vzVal;
@@ -225,9 +260,14 @@ sub handleValues($$)
   my $time1Power      = $valHash->{h1};
   my $pctFull         = $valHash->{pe};
   my $dischargeLimit  = $valHash->{do};
-  my $o1	      = $valHash->{o1};
-  my $o2	      = $valHash->{o2};
+  my $chargingMode    = $valHash->{cs};
   my $pv	      = ($valHash->{w1} + $valHash->{w2});
+
+
+  # check that we get all the values we need for passthrough
+  # Mon Mar 23 16:06:29 2026 Received MQTT data: a0=3365,a1=3347,a2=3361,a3=3357,a4=3351,a5=3356,a6=3351,a7=3347,a8=3350,a9=3350,aa=3362,ab=3362,ac=3349,ad=3347,ae=0,af=0,b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0,b7=0,b8=0,b9=0,ba=0,bb=0,bc=0,bd=0,be=0,bf=0,c0=0,c1=0,c2=0,c3=0,c4=0,c5=0,c6=0,c7=0,c8=0,c9=0,ca=0,cb=0,cc=0,cd=0,ce=0,cf=0
+
+
 
   print $logFh localtime . " Discharge mode: " . ($dischargeIsAuto ? "auto" : "time") .
         ", t1Enabled: " . ($time1Enabled ? "true" : "false") . ", t1Power: " . $time1Power . "\n" if $debug;
@@ -246,21 +286,35 @@ sub handleValues($$)
     sendCommand("cd=05, md=${cDischargeLimit}");
   }
 
-  # passthrough ?
-  if ($pctFull >= 100 && ($o1 >=0 || $o2 >= 0)) {
+  # set charging mode based on date
+  my $cChargingMode = chargingMode();
+  if ($chargingMode != $cChargingMode) {
+    print $logFh localtime . " Set Charging Mode to $cChargingMode \n" if $debug;
+    sendCommand("cd=17, md=${cChargingMode}");
+  }
 
-     if ($consumption >= ${pMax}) {
-        print $logFh localtime . " passthrough -> ${pMax}.\n" if $debug;
-	my $mqttCmd = "cd=20,md=0,a1=1,b1=0:00,e1=23:59,v1=${pMax},a2=0,b2=00:00,e2=23:59,v2=80,a3=0,b3=00:00,e3=23:59,v3=80";
-	sendCommand($mqttCmd);
-	return;
-     }
-     if (($consumption + $Pdelta) <= $pv) {
-        print $logFh localtime . " Passthrough (SOC 100) do nothing. (Cons: $consumption, PV: $pv)\n" if $debug;
-	return;
-     }
-     print $logFh localtime . " Passthrough end (SOC 100 and PV $pv)\n" if $debug;
-     return;
+  # winter latch: set when charged to target, cleared at discharge limit
+  if (chargingMode()) {
+    setCharged(1) if (!isCharged() && $pctFull >= $winterChargeTarget);
+    setCharged(0) if ( isCharged() && $pctFull <= (100 - $cDischargeLimit));
+  }
+
+  # SOC 100 and PV covers consumption: leave output as is (allow feed-in),
+  # otherwise fall through to normal regulation
+  if ($pctFull >= 100 && ($consumption + $Pdelta) <= $pv) {
+    print $logFh localtime . " Passthrough (SOC 100) do nothing. (Cons: $consumption, PV: $pv)\n" if $debug;
+    return;
+  }
+
+  if (chargingMode() && !isCharged()) {   # winter, not yet charged
+    if ($time1Enabled || $dischargeIsAuto) {
+      print $logFh localtime . " Winter: charging to ${winterChargeTarget}% first, output off (pe: $pctFull).\n" if $debug;
+      sendCommand($mqttCmdOff);
+    }
+    else {
+      print $logFh localtime . " Winter: charging to ${winterChargeTarget}% first (pe: $pctFull).\n" if $debug;
+    }
+    return;
   }
 
   if($dischargeIsAuto)
@@ -277,7 +331,7 @@ sub handleValues($$)
     # && we are feeding in more than the turn-off-limit (maybe -40)
     # && we cannot reduce pOut further
     # && pv is < $turnOffLimit_neg
-    # && pctFull is less than 10 % over current DischargeLimit
+    # && pctFull is less than 10 % over current DischargeLimit 
     print $logFh localtime . " Turning off output (Cons: $consumption, Limit: $turnOffLimit ($turnOffLimit_neg), pOut: $time1Power, pv: $pv).\n" if $debug;
     sendCommand($mqttCmdOff);
     return;
