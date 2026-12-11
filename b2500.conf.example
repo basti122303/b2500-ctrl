@@ -1,0 +1,60 @@
+# /etc/b2500d/b2500.conf - config for b2500d_ctrl
+# Format: key = value
+#  - '#' starts a comment (whole line, or after whitespace behind a value)
+#  - quotes and a trailing ';' are optional; quote values containing ' #'
+#  - $key or ${key} is replaced by the value of another key (not in mqttPw)
+# Optional keys not set here keep the built-in default (shown).
+
+# --- required ---
+# MAC of the B2500D (lowercase, no colons)
+mac = ************
+
+mqttUser = ********
+mqttPw = ***********
+
+# volkszaehler channel (aggregated consumption/production)
+# (old key name 'vzUrl' is accepted too)
+vzUuid = ************************************
+vzBaseUrl = http://***********/data/${vzUuid}.json?tuples=5
+
+# --- optional ---
+# log debug messages (0/1)
+#debug = 0
+# loop interval in seconds
+#interval = 10
+
+# Feed-in limit (W): if lower and pOut cannot be reduced further, turn off pOut.
+# Use case is during night:
+#  - Feed-in -25 (pOut == 80W and fridge is on)
+#  - Feed-in -40 (pOut == 80W and fridge is off) -> turn off pOut
+#turnOffLimit = -35
+# same for turning on (W)
+#turnOnLimit = 35
+# avoid reconfiguring for small changes (W)
+#hysteresis = 10
+
+# output power range (W)
+# Marstek WR allow also min of 40W (even in reality it is a Hoymiles HM600, for which we cannot go lower than 80W)
+#pMax = 800
+#pMin = 80
+
+# discharge depth based on date (MM-DD)
+# dod 60 == 40 % SOC, dod 90 == 10 % SOC
+#startWinter = 10-31
+#startSummer = 02-01
+#dodWinter = 70
+#dodSummer = 90
+
+# power over zero (W) - always consume a bit from the grid
+#Pdelta = 0
+
+# winter: charge to this SOC (%) first, then allow discharge until
+# discharge limit. Latch is persisted in stateFile (exists = charged).
+#winterChargeTarget = 100
+#stateFile = /var/lib/b2500d/charged
+
+#logFile = /var/log/b2500d-ctrl.log
+
+#mqttServer = localhost
+# time window to fetch (min)
+#vzDeltaT = 1

@@ -20,55 +20,116 @@ use HTTP::Tiny;
 use JSON::PP;
 use Time::Piece;
 
-my $debug = 1;
-my $interval = 10;
-
 # --------------------------------------------------------------
+# Configuration
+# Defaults below, overridden by the config file (key = value, # comments).
+# Config file: $ARGV[0] or /etc/b2500d/b2500.conf
+# See b2500.conf.example for a description of the keys.
+# --------------------------------------------------------------
+
+my $confFile = $ARGV[0] // '/etc/b2500d/b2500.conf';
+
+my %cfg = (
+  debug              => 0,
+  interval           => 10,       # s
+  turnOffLimit       => -35,      # W
+  turnOnLimit        => 35,       # W
+  hysteresis         => 10,       # W
+  pMax               => 800,      # W
+  pMin               => 80,       # W
+  startWinter        => '10-31',  # MM-DD
+  startSummer        => '02-01',  # MM-DD
+  dodWinter          => 70,
+  dodSummer          => 90,
+  Pdelta             => 0,        # W
+  winterChargeTarget => 100,      # % SOC
+  stateFile          => '/var/lib/b2500d/charged',
+  logFile            => '/var/log/b2500d-ctrl.log',
+  mac                => '',       # required
+  mqttServer         => 'localhost',
+  mqttUser           => '',       # required
+  mqttPw             => '',       # required
+  vzUuid             => '',       # required, use in vzBaseUrl as $vzUuid or ${vzUuid}
+  vzBaseUrl          => '',       # required, http://<host>/data/<uuid>.json?tuples=5
+  vzDeltaT           => 1,        # min
+);
+
+sub readConfig($$)
+{
+  my ($file, $cfg) = @_;
+  open(my $fh, '<', $file) or die "Can't open config $file: $!\n";
+  while (my $line = <$fh>) {
+    next if $line =~ /^\s*(?:#|$)/;
+    my ($k, $v) = $line =~ /^\s*(\w+)\s*=\s*(.*?)\s*$/
+      or die "$file:$.: syntax error\n";
+    $k = 'vzBaseUrl' if $k eq 'vzUrl';   # old name
+    exists $cfg->{$k} or die "$file:$.: unknown key '$k'\n";
+    # quoted: take the quoted part; unquoted: strip ' # comment'.
+    # A trailing ';' is ignored in both cases.
+    if ($v =~ /^(['"])(.*?)\1\s*;?\s*(?:#.*)?$/) { $v = $2 }
+    else { $v =~ s/\s+#.*$//; $v =~ s/\s*;$// }
+    $cfg->{$k} = $v;
+  }
+  close($fh);
+}
+
+readConfig($confFile, \%cfg);
+
+# expand $key / ${key} references to other config keys (not in mqttPw)
+for my $k (grep { $_ ne 'mqttPw' } keys %cfg) {
+  $cfg{$k} =~ s{\$(?:\{(\w+)\}|(\w+))}{
+    my $r = $1 // $2;
+    exists $cfg{$r} or die "$confFile: '$k' references unknown key '$r'\n";
+    $cfg{$r} =~ /\$/ and die "$confFile: '$k' references '$r', which has references itself\n";
+    $cfg{$r};
+  }ge;
+}
+
+for my $k (qw(mac mqttUser mqttPw vzUuid vzBaseUrl)) {
+  die "$confFile: '$k' not set\n" if $cfg{$k} eq '';
+}
+die "$confFile: vzBaseUrl does not contain vzUuid: $cfg{vzBaseUrl}\n"
+  if index($cfg{vzBaseUrl}, $cfg{vzUuid}) < 0;
+for my $k (qw(startWinter startSummer)) {
+  die "$confFile: '$k' must be MM-DD\n" unless $cfg{$k} =~ /^\d\d-\d\d$/;
+}
+for my $k (grep { !/^(?:startWinter|startSummer|stateFile|logFile|mac|mqtt\w+|vzBaseUrl|vzUuid)$/ } keys %cfg) {
+  die "$confFile: '$k' must be numeric\n" unless $cfg{$k} =~ /^-?\d+(?:\.\d+)?$/;
+}
+
+my $debug = $cfg{debug};
+my $interval = $cfg{interval};
+
 # Feed-in limit - if lower and cannot reduce pOut further, turn off pOut.
-# Use case is during night:
-#  - Feed-in -25 (pOut == 80W and fridge is on)
-#  - Feed-in -40 (pOut == 80W and fridge is off) -> turn off pOut
-# --------------------------------------------------------------
-
-my $turnOffLimit = -35;
+my $turnOffLimit = $cfg{turnOffLimit};
 # negate $turnOffLimit to get positive value
 my $turnOffLimit_neg = abs($turnOffLimit);
-
 #  Same for turning on:
-my $turnOnLimit = 35;
+my $turnOnLimit = $cfg{turnOnLimit};
+# Avoid reconfiguring for small changes
+my $hysteresis = $cfg{hysteresis};
 
-# Avoid reconfiguring for small changes, delta must be at least 10W:
-my $hysteresis = 10;
+my $pMax = $cfg{pMax};
+my $pMin = $cfg{pMin};
 
-# --------------------------------------------------------------
-# Marstek WR allow also min of 40W (even in reality it is a Hoymiles HM600, for which we cannot go lower than 80W)
-# --------------------------------------------------------------
-
-my $pMax = 800;
-my $pMin = 40;
-
-# Set Discharge depth based on date
-# Date format 'MM-DD'
-# $dodWinter 60 == 40 % SOC
-# $dodSummer 90 == 10 % SOC
-my $startWinter = '10-31';
-my $startSummer = '02-01';
-my $dodWinter = 70;
-my $dodSummer = 90;
+# Discharge depth based on date
+my $startWinter = $cfg{startWinter};
+my $startSummer = $cfg{startSummer};
+my $dodWinter = $cfg{dodWinter};
+my $dodSummer = $cfg{dodSummer};
 # power over Zero
-# (I always want to consumpt)
-my $Pdelta = 15;
+my $Pdelta = $cfg{Pdelta};
 
 # Winter: charge to $winterChargeTarget first, then allow discharge
 # until discharge limit. Latch persisted in $stateFile (exists = charged).
-my $winterChargeTarget = 100; # % SOC
-my $stateFile = '/var/lib/b2500d/charged';
+my $winterChargeTarget = $cfg{winterChargeTarget};
+my $stateFile = $cfg{stateFile};
 
-my $mac = '************'; # TODO
+my $mac = $cfg{mac};
 
-my $mqttServer = 'localhost';
-my $mqttUser = '********'; # TODO
-my $mqttPw = '***********'; # TODO
+my $mqttServer = $cfg{mqttServer};
+my $mqttUser = $cfg{mqttUser};
+my $mqttPw = $cfg{mqttPw};
 my $mqttTopicSub = "hame_energy/HMJ-2/device/${mac}/ctrl";
 my $mqttTopicPub = "hame_energy/HMJ-2/App/${mac}/ctrl";
 my $mqttCmd = 'cd=01';
@@ -91,9 +152,8 @@ my @statusFields = ( 'w1', 'w2', 'pe', 'g1', 'g2', 'cd', 'd1', 'h1', 'do', 'cs' 
 # The VZ server:
 # --------------------------------------------------------------
 
-my $vzUuid = '************************************'; # L1+L2 TODO
-my $vzBaseUrl = "http://***********/data/${vzUuid}.json?tuples=5"; # TODO
-my $vzDeltaT = 1;
+my $vzBaseUrl = $cfg{vzBaseUrl};
+my $vzDeltaT = $cfg{vzDeltaT};
 
 # Auto:
 # hame_energy/HMJ-2/device/<MAC>/ctrl p1=1,p2=1,w1=30,w2=29,pe=53,vv=110,sv=9,cs=0,cd=1,am=0,o1=1,o2=1,do=85,lv=80,cj=2,kn=1187,g1=40,g2=40,b1=0,b2=0,md=1,d1=0,e1=20:30,f1=23:59,h1=80,d2=0,e2=0:0,f2=8:0,h2=80,d3=0,e3=8:0,f3=20:0,h3=80,sg=1,sp=80,st=-4,tl=30,th=31,tc=0,tf=0,fc=202310231502,id=5,a0=53,a1=0,a2=0,l0=1,l1=0,c0=3,c1=4,bc=919,bs=460,pt=1653,it=1023,m0=-5,m1=0,m2=0,m3=80,d4=0,e4=0:0,f4=23:59,h4=80,d5=0,e5=0:0,f5=23:59,h5=80,lmo=1957,lmi=1418,lmf=0,uv=107,sm=0,bn=0,ct_t=4,tc_dis=0
@@ -106,7 +166,7 @@ my $vzDeltaT = 1;
 # Set up logging
 # -------------------------------
 
-my $logFile = "/var/log/b2500d-ctrl.log";
+my $logFile = $cfg{logFile};
 open( my $logFh, ">>", $logFile ) || die "Can't open $logFile $!";
 flock($logFh, LOCK_EX|LOCK_NB) or exit(0);
 
