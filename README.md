@@ -9,3 +9,40 @@ The b2500d_mqtt.pl script can be started from a vzlogger (or whichever way else)
 At the same time the b2500d_ctrl.pl script just subsribes to the same status responses and consumes them as described above.
 
 Update: If the script stops working after communication problems (I had HTTP 599 timeout errors when calling VZ, then obviously also the MQTT connection is impacted), apply this patch: https://github.com/Juerd/Net-MQTT-Simple/issues/29
+
+## Configuration
+b2500d_ctrl.pl reads its settings from a config file, by default `/etc/b2500d/b2500.conf`.
+Another file can be given as the first argument: `b2500d_ctrl.pl /path/to/b2500.conf`.
+
+Install:
+```
+mkdir -p /etc/b2500d
+cp b2500.conf.example /etc/b2500d/b2500.conf
+chown root:vzlogger /etc/b2500d/b2500.conf   # group = user the service runs as
+chmod 0640 /etc/b2500d/b2500.conf            # contains the MQTT password
+```
+
+Format:
+- `key = value`, one per line
+- `#` starts a comment (whole line, or after whitespace behind a value)
+- quotes and a trailing `;` are optional; quote values containing ` #`
+- `$key` or `${key}` is replaced by the value of another key (not in `mqttPw`)
+
+Required keys:
+
+| key | meaning |
+|---|---|
+| `mac` | MAC of the B2500D (lowercase, no colons) |
+| `mqttUser`, `mqttPw` | MQTT login |
+| `vzUuid` | UUID of the VZ channel (aggregated consumption/production) |
+| `vzBaseUrl` | VZ data URL, must contain the UUID, e.g. `http://<host>/data/${vzUuid}.json?tuples=5` (old name `vzUrl` is accepted too) |
+
+All other keys are optional and keep their built-in default if not set:
+`debug`, `interval`, `turnOffLimit`, `turnOnLimit`, `hysteresis`, `pMax`, `pMin`,
+`startWinter`, `startSummer`, `dodWinter`, `dodSummer`, `Pdelta`, `winterChargeTarget`,
+`stateFile`, `logFile`, `mqttServer`, `vzDeltaT`.
+See `b2500.conf.example` for their meaning and defaults.
+
+The script stops with an error on unknown keys, missing required keys, non-numeric values
+for numeric keys, dates not in `MM-DD` format and a `vzBaseUrl` not containing `vzUuid`.
+Restart the service after changing the config.
