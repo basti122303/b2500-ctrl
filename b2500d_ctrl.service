@@ -1,0 +1,23 @@
+######################################################################
+# systemd.service configuration for b2500-ctrl
+######################################################################
+
+[Unit] 
+Description=b2500-ctrl script
+After=network.target local-fs.target time-sync.target mosquitto.service
+Requires=mosquitto.service
+
+[Service]
+ExecStart=b2500d_ctrl
+RestartSec=10
+Restart=on-failure
+Type=simple
+User=vzlogger
+
+# WorkingDirectory must be an absolute path - not relative path
+WorkingDirectory=/tmp
+EnvironmentFile=/etc/environment
+
+[Install]
+WantedBy=default.target
+
