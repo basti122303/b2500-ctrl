@@ -1,0 +1,5 @@
+debian/.debhelper/
+debian/b2500-ctrl/
+debian/debhelper-build-stamp
+debian/files
+debian/*.substvars

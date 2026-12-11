@@ -1,0 +1,15 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@
+
+execute_after_dh_install:
+	install -D -m 0755 b2500d_ctrl.pl debian/b2500-ctrl/usr/bin/b2500d_ctrl
+	install -D -m 0755 b2500d_mqtt.pl debian/b2500-ctrl/usr/bin/b2500d_mqtt
+	install -D -m 0644 b2500d_ctrl.service debian/b2500-ctrl/lib/systemd/system/b2500d_ctrl.service
+	install -D -m 0644 b2500d.logrotate debian/b2500-ctrl/etc/logrotate.d/b2500d
+	install -D -m 0640 b2500.conf.example debian/b2500-ctrl/etc/b2500d/b2500.conf
+
+# contains the MQTT password once filled in, group vzlogger is set in postinst
+execute_after_dh_fixperms:
+	chmod 0640 debian/b2500-ctrl/etc/b2500d/b2500.conf

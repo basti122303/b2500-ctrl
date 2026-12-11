@@ -1,0 +1,25 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = configure ]; then
+    # the service and vzlogger run as vzlogger
+    if getent passwd vzlogger >/dev/null; then
+        install -d -o vzlogger -m 0755 /var/lib/b2500d
+        for f in /var/log/b2500d-ctrl.log /var/log/b2500d-meter.log; do
+            [ -e "$f" ] || install -o vzlogger -g vzlogger -m 0644 /dev/null "$f"
+        done
+        if [ -e /etc/b2500d/b2500.conf ]; then
+            chgrp vzlogger /etc/b2500d/b2500.conf
+            chmod 0640 /etc/b2500d/b2500.conf
+        fi
+    else
+        echo "b2500-ctrl: user vzlogger missing, create it and re-run 'dpkg-reconfigure b2500-ctrl'" >&2
+    fi
+    if grep -qE '^[[:space:]]*(mac|mqttUser|mqttPw|vzUuid|vzBaseUrl)[[:space:]]*=.*\*\*\*' /etc/b2500d/b2500.conf 2>/dev/null; then
+        echo "b2500-ctrl: fill in the masked (****) values in /etc/b2500d/b2500.conf" >&2
+    fi
+fi
+
+#DEBHELPER#
+
+exit 0

@@ -1,0 +1,6 @@
+b2500-ctrl (0.1) bookworm; urgency=medium
+
+  * Initial package: b2500d_ctrl, b2500d_mqtt, systemd unit, logrotate,
+    /etc/b2500d/b2500.conf (masked values).
+
+ -- basti122303 <black.fledermaus@arcor.de>  Fri, 11 Dec 2026 17:54:50 +0100

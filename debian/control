@@ -1,0 +1,23 @@
+Source: b2500-ctrl
+Section: misc
+Priority: optional
+Maintainer: basti122303 <black.fledermaus@arcor.de>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Homepage: https://github.com/basti122303/b2500-ctrl
+Rules-Requires-Root: no
+
+Package: b2500-ctrl
+Architecture: all
+Depends: ${misc:Depends}, ${perl:Depends}, libnet-mqtt-simple-perl
+Recommends: mosquitto, vzlogger, logrotate
+Description: control a Marstek B2500D storage via MQTT
+ b2500d_ctrl continuously requests the total consumption/feed-in from a
+ Volkszaehler channel and adjusts the output power of a Marstek B2500D
+ storage via MQTT (hame-relay).
+ .
+ b2500d_mqtt requests the storage status via MQTT and prints the values
+ for vzlogger (exec protocol).
+ .
+ Both read /etc/b2500d/b2500.conf; fill in the masked (****) values
+ there before starting the service.
