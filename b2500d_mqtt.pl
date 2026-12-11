@@ -19,7 +19,7 @@ use HTTP::Tiny;
 my $confFile = $ARGV[0] // '/etc/b2500d/b2500.conf';
 
 my %cfg = (
-  meterDebug   => 1,
+  meterDebug   => 0,
   meterTimeout => 10,       # s
   meterLogFile => '/var/log/b2500d-meter.log',
   mac          => '',       # required

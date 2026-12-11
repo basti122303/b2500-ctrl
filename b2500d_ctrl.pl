@@ -53,7 +53,7 @@ my %cfg = (
   vzBaseUrl          => '',       # required, http://<host>/data/<uuid>.json?tuples=5
   vzDeltaT           => 1,        # min
   # used by b2500d_mqtt only, accepted here to keep the unknown key check
-  meterDebug         => 1,
+  meterDebug         => 0,
   meterTimeout       => 10,       # s
   meterLogFile       => '/var/log/b2500d-meter.log',
 );

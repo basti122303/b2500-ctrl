@@ -61,7 +61,7 @@ vzBaseUrl = http://***********/data/${vzUuid}.json?tuples=5
 
 # --- b2500d_mqtt (uses mac and mqtt* from above) ---
 # log debug messages (0/1)
-#meterDebug = 1
+#meterDebug = 0
 # wait for the status response (s)
 #meterTimeout = 10
 #meterLogFile = /var/log/b2500d-meter.log
