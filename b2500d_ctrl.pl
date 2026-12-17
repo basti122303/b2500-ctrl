@@ -362,13 +362,6 @@ sub handleValues($)
     sendCommand("cd=05, md=${cDischargeLimit}");
   }
 
-  # set charging mode based on date
-  my $cChargingMode = chargingMode();
-  if ($chargingMode != $cChargingMode) {
-    print $logFh localtime . " Set Charging Mode to $cChargingMode \n" if $debug;
-    sendCommand("cd=17, md=${cChargingMode}");
-  }
-
   # winter latch: set when charged to target, cleared at discharge limit
   if (chargingMode()) {
     setCharged(1) if (!isCharged() && $pctFull >= $winterChargeTarget);
